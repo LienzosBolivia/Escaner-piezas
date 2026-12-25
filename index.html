@@ -1,0 +1,70 @@
+<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Trazo · Captura guiada</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:570px;background:#101b20;color:#edf6f4;font:16px/1.45 system-ui;padding:18px}header,section{display:flex;align-items:center;justify-content:space-between;gap:8px}header{font-size:22px;font-weight:750}small,label,p{color:#aec1c6;font-size:14px}h1{font-size:24px;margin:14px 0 3px}p{margin:5px 0 12px}main{position:relative;border-radius:22px;background:#203339;height:clamp(245px,43svh,470px);overflow:hidden;display:grid;place-items:center}video,#sample{position:absolute;width:100%;height:100%;object-fit:contain}#map{position:absolute;right:12px;top:12px;display:grid;grid-template-columns:repeat(3,18px);gap:3px;background:#102329cc;padding:6px;border-radius:8px}i{background:#60747b;height:19px;border-radius:3px}#tip{position:absolute;bottom:9px;background:#09191de8;padding:7px 14px;border-radius:14px;font-size:13px;max-width:95%}button,.file{border:none;border-radius:13px;background:#293e46;color:white;font:600 14px system-ui;padding:14px;cursor:pointer;flex:1;text-align:center}#go{background:#73eed0;color:#092826;font-size:16px;width:100%;margin:12px 0}button:disabled{opacity:.42}input[type=number]{width:78px;padding:7px;background:#19292e;border:1px solid #50636b;color:white;border-radius:7px}summary{cursor:pointer;color:#82ead5;margin:14px 0}#meter{height:4px;border-radius:5px;background:#34484e;margin-top:12px}#bar{background:#74eaca;height:100%}#strip{display:flex;gap:5px;overflow:auto;margin-top:9px}img{width:46px;height:52px;object-fit:cover;border-radius:6px}b{color:#74eaca}#stats{font-size:12px;color:#b9ccd0;margin-top:8px}a{color:#73eed0}
+</style>
+<header><span>⌖ Trazo</span><small id=count></small></header><div id=meter><div id=bar></div></div>
+<h1 id=title></h1><p id=help></p>
+<main><svg id=sample viewBox="0 0 300 300"><path d="M42 43V22H68M232 22H258V43M42 257V278H68M232 278H258V257" stroke="#73eed0" fill="none" stroke-width="3"/><path d="M110 46H190V92H174V110H238V155H198V210H178V247H122V210H102V155H62V110H126V92H110Z" stroke="#d8b687" fill="none" stroke-width="14"/></svg><video muted playsinline></video><div id=map></div><div id=tip>Colocá la pieza sobre un fondo mate</div></main>
+<section id=stats><span id=light>Luz —</span><span id=focusval>Detalle —</span><span id=movement>Movimiento —</span></section>
+<button id=go>Activar cámara trasera</button>
+<section><button id=undo>Repetir</button><label class=file>Foto manual<input hidden id=file type=file accept="image/*" capture=environment></label><button id=zip>Guardar ZIP</button></section>
+<div id=strip></div><div id=link></div>
+<details open><summary>Preparación y escala en mm</summary>
+<section><label>Ancho <input type=number id=w value=596 min=1></label><label>Alto <input id=h type=number value=780 min=1></label></section>
+<p>Medidas de la cruz en posición vertical. Usá la lente 1×, sin zoom. Mantené el teléfono paralelo a la cara de la madera y la pieza quieta. Dejá visibles detalles fijos alrededor y dentro de los huecos.</p><p>Para medir en Kaggle, colocá cuatro marcas en las esquinas de un rectángulo conocido que rodee la pieza, a la altura de su cara. Medí entre centros. Las marcas son opcionales para capturar.</p>
+<p>El mapa indica la zona solicitada. No rastrea la posición real. Si la cámara no abre, usá Foto manual en cada paso. Las fotos quedan en memoria hasta cerrar o recargar. Guardá el ZIP antes de salir.</p></details>
+<script>
+const $=id=>document.getElementById(id),v=document.querySelector('video'),order=[-1,0,1,2,5,4,3,6,7,8],names=['Vista completa','↖ Arriba a la izquierda','→ Arriba al centro','→ Arriba a la derecha','↓ Centro a la derecha','← Centro','← Centro a la izquierda','↓ Abajo a la izquierda','→ Abajo al centro','→ Abajo a la derecha'],shots=[],c=document.createElement('canvas'),ctx=c.getContext('2d',{willReadFrequently:true})
+let stream,prev,base,stable=0,busy=false,auto=false,changed=false
+function stop(){stream?.getTracks().forEach(t=>t.stop());stream=null;v.srcObject=null;auto=false}
+function render(){
+let n=shots.length;if(n===10)stop()
+$('title').textContent=names[n]||'Serie completa'
+$('count').textContent=n+' / 10 fotos';$('bar').style.width=n*10+'%'
+$('help').textContent=n===10?'Guardá el ZIP y revisá las coincidencias en Kaggle.':n===0?'Incluí toda la cruz vertical, sus cuatro marcas y un margen alrededor.':'Cubri unos dos tercios de la pieza por toma. Conservá al menos la mitad de la vista anterior.'.replace('Cubri','Cubrí')
+$('map').innerHTML=order.slice(1).sort().map(i=>'<i style="background:'+(order[n]===i?'#ffca73':order.slice(0,n).includes(i)?'#73eed0':'#51696f')+'"></i>').join('')
+$('go').textContent=n===10?'Descargar las 10 fotos en ZIP':!stream?'Activar cámara trasera':auto?'Pausar captura automática':'Iniciar captura automática'
+$('undo').disabled=!n||busy;$('zip').disabled=!n||busy;$('file').disabled=n===10||busy;$('go').disabled=busy
+$('sample').style.display=stream?'none':'block';$('strip').replaceChildren(...shots.map(s=>{let im=new Image;im.src=s.url;im.alt=s.name;return im}))
+if(n===10)$('tip').textContent='10 fotos guardadas en memoria'
+}
+function add(blob,width,height,metrics){
+let name='foto_'+String(shots.length).padStart(2,'0')+'.jpg'
+shots.push({name,width,height,metrics,zone:names[shots.length],time:new Date().toISOString(),blob,url:URL.createObjectURL(blob)})
+stable=0;changed=false;busy=false;render()
+}
+async function snap(source,width,height,metrics){
+busy=true;render();try{let canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;canvas.getContext('2d').drawImage(source,0,0);let blob=await new Promise(r=>canvas.toBlob(r,'image/jpeg',.96));if(!blob)throw Error();add(blob,width,height,metrics)}catch{$('tip').textContent='Error de captura. Probá otra vez.'}finally{busy=false;render()}}
+$('go').onclick=async()=>{if(shots.length===10)return save();if(stream){auto=!auto;stable=0;render();return}
+try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false});v.srcObject=stream;await v.play();prev=base=null;render()}catch{stop();render();$('tip').textContent='Abrí en Chrome, permití cámara o usá Foto manual.'}}
+$('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;auto=false;busy=true;render();try{let im=await createImageBitmap(f);await snap(im,im.width,im.height,null);im.close();base=null;$('tip').textContent='Foto manual sin control automático'}catch{$('tip').textContent='Probá con una foto JPEG'}finally{e.target.value='';busy=false;render()}}
+$('undo').onclick=()=>{URL.revokeObjectURL(shots.pop().url);auto=false;base=null;stable=0;$('tip').textContent='Repetí la toma';render()}
+c.width=160;c.height=160
+setInterval(()=>{
+if(!stream||v.readyState<2||busy||document.hidden)return
+ctx.drawImage(v,0,0,160,160);let rgba=ctx.getImageData(0,0,160,160).data,a=new Uint8Array(25600),l=0,m=0,d=0,q=0
+for(let i=0;i<a.length;i++){let x=a[i]=rgba[i*4+1];l+=x;if(prev)m+=Math.abs(prev[i]-x);if(base)d+=Math.abs(base[i]-x);if(i>160&&i%160)q+=Math.abs(2*x-a[i-1]-a[i-160])}
+prev=a;l/=25600;m/=25600;d/=25600;q/=25600
+if(!base||d>13)changed=true
+$('light').textContent='Luz '+Math.round(l);$('focusval').textContent='Detalle '+q.toFixed(1);$('movement').textContent='Movimiento '+m.toFixed(1)
+let msg=!auto?'Revisá el encuadre y pulsá Iniciar':l<45?'Agregá luz':l>222?'Reducí la iluminación':!changed||base&&d<9?'Movete a la zona indicada':m>4?'Quedate quieto':q<3?'Revisá el enfoque y el contraste':''
+stable=msg?0:stable+1;$('tip').textContent=msg||'Mantené firme · '+stable+'/6'
+if(stable>=6){base=a;snap(v,v.videoWidth,v.videoHeight,{light:l,detail:q,motion:m,change:d})}
+},220)
+</script><script>
+async function pack(files){
+let table=Array.from({length:256},(_,v)=>{for(let j=0;j<8;j++)v=v&1?0xedb88320^(v>>>1):v>>>1;return v}),parts=[],cd=[],offset=0
+let w=x=>[x&255,x>>>8&255],l=x=>[...w(x),...w(x>>>16)],u=a=>new Uint8Array(a)
+for(let {name,blob} of files){
+let crc=-1;for(let x of new Uint8Array(await blob.arrayBuffer()))crc=table[(crc^x)&255]^(crc>>>8)
+let n=new TextEncoder().encode(name),data=[20,0,0,0,0,0,0,0,33,0,...l(~crc),...l(blob.size),...l(blob.size),...w(n.length),0,0]
+let head=u([80,75,3,4,...data,...n]);parts.push(head,blob);cd.push(u([80,75,1,2,20,0,...data,...Array(10).fill(0),...l(offset),...n]));offset+=head.length+blob.size}
+let dir=new Blob(cd);return new Blob([...parts,dir,u([80,75,5,6,0,0,0,0,...w(files.length),...w(files.length),...l(dir.size),...l(offset),0,0])],{type:'application/zip'})}
+
+</script><script>
+function save(){auto=false;render();let w=+$('w').value,h=+$('h').value;if(!(w>0&&h>0))return alert('Revisá las medidas en mm')
+let manifest={width_mm:w,height_mm:h,photos:shots.map(({blob,url,...s})=>s)}
+let a=document.createElement('a');a.textContent='Descargar de nuevo';a.download='Trazo-'+Date.now()+'.zip'
+pack([...shots,{name:'scan.json',blob:new Blob([JSON.stringify(manifest,null,2)])}]).then(b=>{a.href=URL.createObjectURL(b);$('link').replaceChildren(a);a.click()}).catch(()=>alert('No se pudo preparar el ZIP. Probá con menos fotos.'))}
+$('zip').onclick=save;window.addEventListener('pagehide',()=>{stop();render()});render()
+</script></html>
